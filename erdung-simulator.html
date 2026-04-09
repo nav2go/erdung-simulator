@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Erdungsmessung – 2-Zangen-Methode</title>
+<style>
+  :root{
+    --bg:#0b1020; --panel:#121a32; --ink:#e7ecff; --muted:#8e98c4;
+    --accent:#5ee2a0; --warn:#ffcc55; --bad:#ff6b6b; --line:#2a345f;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:radial-gradient(1200px 800px at 70% -10%,#1a2350,#0b1020);color:var(--ink);font:14px/1.4 system-ui,Segoe UI,Roboto,sans-serif}
+  .wrap{display:grid;grid-template-columns:1fr 320px;gap:14px;padding:14px;height:100vh}
+  canvas{width:100%;height:100%;background:linear-gradient(#0e1530,#0a1126);border:1px solid var(--line);border-radius:12px;display:block}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;overflow:auto}
+  h1{font-size:16px;margin:0 0 8px}
+  h2{font-size:13px;margin:14px 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+  label{display:block;margin:8px 0 4px;color:var(--muted);font-size:12px}
+  input[type=range]{width:100%}
+  .row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+  .val{font-variant-numeric:tabular-nums;color:var(--accent)}
+  .readout{background:#0a112a;border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px}
+  .big{font-size:28px;color:var(--accent);font-weight:700;font-variant-numeric:tabular-nums}
+  button{background:#1d2858;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer}
+  button:hover{background:#27336c}
+  small{color:var(--muted)}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;background:#1c264f;color:var(--muted);font-size:11px}
+  .canvasWrap{position:relative}
+  .legend{position:absolute;left:14px;bottom:14px;background:rgba(10,17,42,.8);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--muted)}
+  .legend b{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="canvasWrap">
+    <canvas id="c"></canvas>
+    <div class="legend">
+      <b>2-Zangen-Methode</b><br>
+      Generator-Zange induziert U &nbsp;·&nbsp; Mess-Zange misst I<br>
+      <span class="pill">Re ≈ U / I  −  R<sub>Schleife</sub></span>
+    </div>
+  </div>
+  <div class="panel">
+    <h1>Erdungsmessung</h1>
+    <small>Simulation Erdungswiderstand an einer Stange.</small>
+
+    <h2>Methode</h2>
+    <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="method" value="2z" checked> 2-Zangen-Methode</label>
+    <label style="display:flex;gap:6px;align-items:center"><input type="radio" name="method" value="3p"> 3-Punkt-Messung (Fall-of-Potential)</label>
+
+    <h2>Erdreich</h2>
+    <label>Boden-Widerstand ρ <span class="val" id="vRho"></span> Ωm</label>
+    <input id="rho" type="range" min="20" max="2000" value="180" step="10">
+
+    <label>Stangenlänge <span class="val" id="vLen"></span> m</label>
+    <input id="len" type="range" min="0.5" max="6" value="1.5" step="0.1">
+
+    <h2>Vermaschung Trafostation</h2>
+    <label>Anzahl Parallel-Erder N <span class="val" id="vN"></span></label>
+    <input id="nPar" type="range" min="1" max="20" value="8" step="1">
+
+    <label>Mittlerer Erder-Widerstand <span class="val" id="vRp"></span> Ω</label>
+    <input id="rp" type="range" min="0.5" max="20" value="3" step="0.1">
+
+    <h2>Messgerät</h2>
+    <label>Generator-Spannung U <span class="val" id="vU"></span> V</label>
+    <input id="u" type="range" min="1" max="40" value="20" step="1">
+
+    <div id="box3p" style="display:none">
+      <h2>3-Punkt Geometrie</h2>
+      <label>Abstand E ↔ H (Hilfserder) <span class="val" id="vD"></span> m</label>
+      <input id="dEH" type="range" min="5" max="60" value="40" step="1">
+      <label>Sonde S Position <span class="val" id="vP"></span> % von D</label>
+      <input id="pS" type="range" min="10" max="90" value="62" step="1">
+      <small style="color:#5ee2a0">Tipp: 62 %-Regel für homogenen Boden</small>
+    </div>
+
+    <h2>Zweite Erdungsstange</h2>
+    <label style="display:block;background:#1d2858;border:1px solid #5ee2a0;border-radius:8px;padding:10px;color:#e7ecff;font-size:14px;cursor:pointer">
+      <input type="checkbox" id="rod2" style="vertical-align:middle;transform:scale(1.4);margin-right:8px">
+      Rod 2 aktivieren
+    </label>
+    <label>Abstand s zu Rod 1 <span class="val" id="vS"></span> m</label>
+    <input id="s" type="range" min="0.5" max="20" value="5" step="0.1">
+    <small id="couple"></small>
+
+    <button id="run">▶ Messung starten</button>
+    <button id="pause">⏸</button>
+
+    <div class="readout">
+      <div class="row"><span>U (Generator)</span><span class="val" id="rU">– V</span></div>
+      <div class="row"><span>I (Messzange)</span><span class="val" id="rI">– mA</span></div>
+      <div class="row"><span>R<sub>Schleife</sub></span><span class="val" id="rLoop">– Ω</span></div>
+      <div style="margin-top:10px">Erdungswiderstand R<sub>e</sub></div>
+      <div class="big" id="rRe">– Ω</div>
+      <small id="hint"></small>
+      <div style="margin-top:8px;font-size:12px;color:var(--muted)">
+        wahres R<sub>e1</sub>: <span class="val" id="rTrue">–</span> &nbsp;·&nbsp;
+        Abweichung: <span class="val" id="rDelta">–</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+let W,H,DPR;
+function resize(){
+  DPR = window.devicePixelRatio||1;
+  const r = c.getBoundingClientRect();
+  W = r.width; H = r.height;
+  c.width = W*DPR; c.height = H*DPR;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener('resize',resize);
+
+const $=id=>document.getElementById(id);
+const inputs = ['rho','len','nPar','rp','u','s','dEH','pS'].map($);
+const labels = {rho:'vRho',len:'vLen',nPar:'vN',rp:'vRp',u:'vU',s:'vS',dEH:'vD',pS:'vP'};
+function method(){return document.querySelector('input[name=method]:checked').value}
+document.querySelectorAll('input[name=method]').forEach(r=>r.addEventListener('change',()=>{
+  $('box3p').style.display = method()==='3p' ? 'block':'none';
+  compute();
+}));
+function syncLabels(){ for(const k in labels) $(labels[k]).textContent = $(k).value; }
+inputs.forEach(i=>i.addEventListener('input',()=>{syncLabels();compute();}));
+$('rod2').addEventListener('change',compute);
+
+let running=true, t=0;
+$('run').onclick=()=>{running=true};
+$('pause').onclick=()=>{running=false};
+
+// physics: rod resistance (Dwight) ~ ρ/(2πL) * (ln(8L/d)-1)
+function rodR(rho,L,d=0.02){
+  return rho/(2*Math.PI*L) * (Math.log(8*L/d)-1);
+}
+
+// 3-point fall-of-potential
+// V at distance x from E (and D-x from H), with current I flowing E→H:
+// V(x) = (Iρ/2π)·[1/x − 1/(D−x)]   (point/hemisphere approximation)
+// Reading: R_meas = V(x)/I
+function compute3p(rho,L){
+  const D=+$('dEH').value, p=+$('pS').value/100;
+  const x = D*p;
+  // For consistency, define R at the rod itself using its physical Re:
+  // V at rod surface ≈ I·Re. The fall-of-potential approx gives the "tail" shape.
+  // Use combined model: R_meas(x) = Re − (ρ/2π)·[1/(D−x)] + small mutual term
+  // Simpler classic form (assuming H far, point sources):
+  //   R_meas = (ρ/2π)[1/a − 1/(D−x)] + (ρ/2π)[1/x ... ]   →  collapses for x close to E.
+  // We use: R_meas = Re·f(x/D) where f is fall-of-potential curve normalized to 1 at 62%.
+  // To stay physical, build from potentials with effective radius a so V(a)=Re·I:
+  const a = rho/(2*Math.PI*Re); // effective hemisphere radius giving same Re
+  const Vfun = (xx)=> (rho/(2*Math.PI))*(1/Math.max(a,xx) - 1/Math.max(a,(D-xx)));
+  // current at H, where potential is −Re·I (sink), so total drop E→H = 2Re (in idealized symmetric case if H same size). For H much larger we ignore H drop.
+  // For measurement Rmeas = V(x)/I where I=1 for normalization
+  const Rmeas = Vfun(x);
+  U=+$('u').value;
+  Imeas = U/(Re + 1.0); // generator current through E-H loop (H assumed ~1Ω)
+  Rloop = 1.0;
+  $('rU').textContent = U.toFixed(1)+' V';
+  $('rI').textContent = (Imeas*1000).toFixed(1)+' mA';
+  $('rLoop').textContent = '— (3p)';
+  $('rRe').textContent = Rmeas.toFixed(2)+' Ω';
+  $('rTrue').textContent = Re.toFixed(2)+' Ω';
+  const dlt = Rmeas-Re;
+  $('rDelta').textContent = (dlt>=0?'+':'')+dlt.toFixed(2)+' Ω ('+(dlt/Re*100).toFixed(0)+' %)';
+  let h='';
+  const ratio = D/L;
+  if(ratio<10) h='⚠ H zu nah – Sonde liegt im Spannungstrichter von H';
+  else if(Math.abs(p-0.62)<0.04) h='✓ 62 %-Regel: Messung ≈ wahres Rₑ';
+  else if(p<0.5) h='⚠ Sonde zu nah an E – Messung zu klein';
+  else if(p>0.75) h='⚠ Sonde zu nah an H – Messung zu groß';
+  else h='Messung weicht von wahrem Rₑ ab';
+  $('hint').textContent=h;
+  $('couple').textContent='';
+}
+
+let Re=0,Rloop=0,Imeas=0,U=0;
+function compute(){
+  const rho=+$('rho').value, L=+$('len').value, N=+$('nPar').value, Rp=+$('rp').value;
+  U=+$('u').value;
+  Re = rodR(rho,L);
+  if(method()==='3p'){ compute3p(rho,L); return; }
+  // parallel network of remaining electrodes seen via PE loop
+  const Rnet = Rp / Math.max(1,N);
+  const has2 = $('rod2').checked;
+  const s = +$('s').value;
+  // mutual coupling: hemisphere mutual resistance Rm ≈ ρ/(2π·s)
+  // effective resistance of rod2 seen in parallel network, including coupling with rod1:
+  // Re2_eff = Re_single + Rm  (close → high, far → ~Re_single)
+  const Rm = rho/(2*Math.PI*Math.max(0.3,s));
+  const Re2 = has2 ? (rodR(rho,L) + Rm) : Infinity;
+  const k = has2 ? Rm/rodR(rho,L) : 0;
+  $('couple').textContent = has2
+    ? 'Kopplung k = '+(k*100).toFixed(0)+' %  ·  R_m = '+Rm.toFixed(2)+' Ω'
+    : '';
+  const Rpar = has2 ? (Rnet*Re2)/(Rnet+Re2) : Rnet;
+  Rloop = Rpar + 0.15;
+  const Rtot = Re + Rloop;
+  Imeas = U / Rtot; // A
+  // small noise added in draw loop
+  $('rU').textContent = U.toFixed(1)+' V';
+  $('rI').textContent = (Imeas*1000).toFixed(1)+' mA';
+  $('rLoop').textContent = Rloop.toFixed(2)+' Ω';
+  // Instrument computes: Rmeas = U/I − Rloop_assumed(=0)  → reads Re+Rloop
+  // good 2-clamp assumption: Rloop << Re
+  const Rread = U/Imeas - 0; // raw
+  $('rRe').textContent = Rread.toFixed(2)+' Ω';
+  $('rTrue').textContent = Re.toFixed(2)+' Ω';
+  $('rDelta').textContent = '+'+(Rread-Re).toFixed(2)+' Ω ('+((Rread-Re)/Re*100).toFixed(0)+' %)';
+  const ratio = Rloop/Re;
+  let h='';
+  if(ratio>0.3) h='⚠ Vermaschung zu schwach – Messung überschätzt R'+'\u2091';
+  else if(Re>100) h='⚠ Sehr trockener Boden / kurze Stange';
+  else h='✓ Plausible Messbedingungen';
+  $('hint').textContent=h;
+}
+
+// drawing
+function drawGround(){
+  // sky
+  ctx.fillStyle='#0e1530'; ctx.fillRect(0,0,W,H);
+  const gy = H*0.45;
+  // soil gradient
+  const g = ctx.createLinearGradient(0,gy,0,H);
+  g.addColorStop(0,'#3a2a18'); g.addColorStop(1,'#1a1208');
+  ctx.fillStyle=g; ctx.fillRect(0,gy,W,H-gy);
+  // soil texture dots
+  ctx.fillStyle='rgba(255,255,255,0.04)';
+  for(let i=0;i<200;i++){ctx.fillRect((i*53)%W,gy+((i*97)%(H-gy)),2,2);}
+  // ground line
+  ctx.strokeStyle='#5a4226'; ctx.lineWidth=2; ctx.beginPath();ctx.moveTo(0,gy);ctx.lineTo(W,gy);ctx.stroke();
+  return gy;
+}
+
+function drawTrafo(x,gy){
+  // building
+  const w=170,h=110;
+  const bx=x-w/2, by=gy-h;
+  ctx.fillStyle='#2a3866'; ctx.fillRect(bx,by,w,h);
+  ctx.strokeStyle='#5b6db0'; ctx.lineWidth=2; ctx.strokeRect(bx,by,w,h);
+  // roof
+  ctx.fillStyle='#1b2550'; ctx.beginPath();
+  ctx.moveTo(bx-10,by); ctx.lineTo(bx+w+10,by); ctx.lineTo(bx+w-10,by-22); ctx.lineTo(bx+10,by-22); ctx.closePath();ctx.fill();ctx.stroke();
+  // door
+  ctx.fillStyle='#0e1530'; ctx.fillRect(bx+w/2-15,by+h-50,30,50);
+  // label
+  ctx.fillStyle='#e7ecff';ctx.font='bold 12px system-ui';ctx.textAlign='center';
+  ctx.fillText('TRAFOSTATION',x,by+18);
+  // HV insulators
+  ctx.fillStyle='#bcd';
+  for(let i=0;i<3;i++){ctx.fillRect(bx+20+i*55,by-32,8,12);}
+  // PE bus inside (small)
+  ctx.fillStyle='#5ee2a0'; ctx.fillRect(bx+10,by+h-12,w-20,3);
+  // earth electrodes under building (vermaschung)
+  const N=+$('nPar').value;
+  ctx.strokeStyle='#5ee2a0';ctx.lineWidth=1.5;
+  for(let i=0;i<N;i++){
+    const ex=bx+10+ (w-20)*(i/(Math.max(1,N-1)));
+    ctx.beginPath();ctx.moveTo(ex,gy);ctx.lineTo(ex,gy+30+ (i%3)*8);ctx.stroke();
+    // mesh
+    if(i>0){
+      const px=bx+10+ (w-20)*((i-1)/Math.max(1,N-1));
+      ctx.beginPath();ctx.moveTo(px,gy+18);ctx.lineTo(ex,gy+18);ctx.stroke();
+    }
+  }
+  return {bx,by,w,h, peY: by+h-10, peX: bx+15};
+}
+
+function drawRod(x,gy){
+  const L=+$('len').value;
+  const pixPerM = 28;
+  const len = L*pixPerM;
+  // top cap
+  ctx.fillStyle='#cfd6ee'; ctx.fillRect(x-6,gy-14,12,8);
+  // rod
+  const grd = ctx.createLinearGradient(x-3,0,x+3,0);
+  grd.addColorStop(0,'#9aa2bf'); grd.addColorStop(.5,'#e7ecff'); grd.addColorStop(1,'#9aa2bf');
+  ctx.fillStyle=grd; ctx.fillRect(x-3,gy-6,6,len+6);
+  // tip
+  ctx.beginPath();ctx.moveTo(x-3,gy+len);ctx.lineTo(x+3,gy+len);ctx.lineTo(x,gy+len+10);ctx.closePath();ctx.fill();
+  // current spreading rings
+  const rho=+$('rho').value;
+  ctx.strokeStyle='rgba(94,226,160,0.18)';
+  for(let i=1;i<=5;i++){
+    ctx.lineWidth=1;
+    ctx.beginPath();ctx.ellipse(x,gy+len*0.6,i*22,i*10,0,0,Math.PI,true);ctx.stroke();
+  }
+  // label
+  ctx.fillStyle='#8e98c4';ctx.font='11px system-ui';ctx.textAlign='left';
+  ctx.fillText('Erdungsstange  L='+L.toFixed(1)+' m',x+12,gy+20);
+  ctx.fillText('ρ='+rho+' Ωm',x+12,gy+34);
+  return {x, topY: gy-6};
+}
+
+function drawPE(ax,ay,bx,by){
+  // green/yellow PE conductor with sag
+  const midX=(ax+bx)/2, midY=Math.min(ay,by)-60;
+  ctx.lineWidth=5; ctx.strokeStyle='#5ee2a0';
+  ctx.beginPath();ctx.moveTo(ax,ay);ctx.quadraticCurveTo(midX,midY,bx,by);ctx.stroke();
+  ctx.lineWidth=2; ctx.strokeStyle='#ffcc55'; ctx.setLineDash([6,6]);
+  ctx.beginPath();ctx.moveTo(ax,ay);ctx.quadraticCurveTo(midX,midY,bx,by);ctx.stroke();
+  ctx.setLineDash([]);
+  return {midX,midY};
+}
+
+function drawClamp(px,py,label,color,phase){
+  // jaw
+  ctx.save();ctx.translate(px,py);
+  ctx.fillStyle='#1b2550';ctx.strokeStyle=color;ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(0,0,18,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.arc(0,0,10,0,Math.PI*2);ctx.stroke();
+  // handle
+  ctx.fillStyle=color;ctx.fillRect(14,-6,30,12);
+  ctx.fillStyle='#0a112a';ctx.font='bold 10px system-ui';ctx.textAlign='center';
+  ctx.fillText(label,28,4);
+  // pulse
+  const a = 0.5+0.5*Math.sin(phase);
+  ctx.strokeStyle=color; ctx.globalAlpha=a;
+  ctx.beginPath();ctx.arc(0,0,24,0,Math.PI*2);ctx.stroke();
+  ctx.globalAlpha=1;
+  ctx.restore();
+}
+
+function drawCurrentFlow(path,phase){
+  // animated dots along quadratic curve
+  const {ax,ay,cx,cy,bx,by} = path;
+  for(let i=0;i<10;i++){
+    const t=((i/10)+phase)%1;
+    const x=(1-t)*(1-t)*ax+2*(1-t)*t*cx+t*t*bx;
+    const y=(1-t)*(1-t)*ay+2*(1-t)*t*cy+t*t*by;
+    ctx.fillStyle='rgba(255,204,85,'+(0.3+0.7*Math.sin(t*Math.PI))+')';
+    ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill();
+  }
+}
+
+function frame(){
+  resize();
+  const gy = drawGround();
+  if(method()==='3p'){ draw3p(gy); requestAnimationFrame(frame); return; }
+  // positions
+  const rodX = W*0.22;
+  const trafoX = W*0.7;
+  const trafo = drawTrafo(trafoX,gy);
+  const rod = drawRod(rodX,gy);
+  let rod2=null;
+  if($('rod2').checked){
+    const s=+$('s').value;
+    const pxPerM = 14;
+    const r2x = Math.min(W*0.6, rodX + s*pxPerM);
+    rod2 = drawRod(r2x, gy);
+    // distance label between rods
+    ctx.strokeStyle='#ffcc55';ctx.lineWidth=1;ctx.setLineDash([4,4]);
+    ctx.beginPath();ctx.moveTo(rodX,gy-4);ctx.lineTo(r2x,gy-4);ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle='#ffcc55';ctx.font='bold 11px system-ui';ctx.textAlign='center';
+    ctx.fillText('s = '+s.toFixed(1)+' m',(rodX+r2x)/2,gy-8);
+    // PE from rod2 top to trafo PE bus (no clamps)
+    ctx.lineWidth=4; ctx.strokeStyle='#5ee2a0';
+    const ax=rod2.x, ay=rod2.topY-4, bx=W*0.7-75, by=gy-12;
+    const cx=(ax+bx)/2, cy=Math.min(ay,by)-40;
+    ctx.beginPath();ctx.moveTo(ax,ay);ctx.quadraticCurveTo(cx,cy,bx,by);ctx.stroke();
+    ctx.lineWidth=1.5; ctx.strokeStyle='#ffcc55'; ctx.setLineDash([6,6]);
+    ctx.beginPath();ctx.moveTo(ax,ay);ctx.quadraticCurveTo(cx,cy,bx,by);ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle='#8e98c4';ctx.font='11px system-ui';ctx.textAlign='center';
+    ctx.fillText('Rod 2 (keine Zangen)',rod2.x,gy-6-(+$('len').value*28)-10);
+  }
+
+  // PE: from rod top to trafo PE bus
+  const peStart = {x:rod.x, y:rod.topY-4};
+  const peEnd = {x:trafo.bx+10, y:trafo.peY};
+  const pe = drawPE(peStart.x,peStart.y,peEnd.x,peEnd.y);
+
+  // animate
+  if(running) t += 0.02;
+  // clamps on PE conductor near rod side
+  const t1=0.25, t2=0.55;
+  function ptOn(t){
+    const ax=peStart.x, ay=peStart.y, bx=peEnd.x, by=peEnd.y, cx=(ax+bx)/2, cy=Math.min(ay,by)-60;
+    return {x:(1-t)*(1-t)*ax+2*(1-t)*t*cx+t*t*bx, y:(1-t)*(1-t)*ay+2*(1-t)*t*cy+t*t*by};
+  }
+  const p1=ptOn(t1), p2=ptOn(t2);
+  drawClamp(p1.x,p1.y,'GEN','#ffcc55', t*4);
+  drawClamp(p2.x,p2.y,'MESS','#5ee2a0', t*4+1);
+
+  // current flow
+  drawCurrentFlow({ax:peStart.x,ay:peStart.y,cx:(peStart.x+peEnd.x)/2,cy:Math.min(peStart.y,peEnd.y)-60,bx:peEnd.x,by:peEnd.y}, (t*0.3)%1);
+
+  // Re label arrow
+  ctx.strokeStyle='#5ee2a0';ctx.lineWidth=1;
+  ctx.setLineDash([3,3]);
+  ctx.beginPath();ctx.moveTo(rod.x+8,gy+30);ctx.lineTo(rod.x+90,gy+60);ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle='#5ee2a0';ctx.font='bold 14px system-ui';ctx.textAlign='left';
+  ctx.fillText('Rₑ = '+(U/Imeas).toFixed(2)+' Ω',rod.x+92,gy+64);
+
+  // schematic mini-loop in corner
+  drawSchema();
+
+  requestAnimationFrame(frame);
+}
+
+function draw3p(gy){
+  if(running) t += 0.02;
+  const rho=+$('rho').value, L=+$('len').value;
+  const D=+$('dEH').value, p=+$('pS').value/100;
+  const margin = 80;
+  const Ex = margin, Hx = W-margin;
+  const pxPerM = (Hx-Ex)/D;
+  const Sx = Ex + p*(Hx-Ex);
+  // draw rods E, S, H
+  function rod(x,label,color){
+    drawRod(x,gy); // uses len slider for E (we'll override label)
+    ctx.fillStyle=color;ctx.font='bold 13px system-ui';ctx.textAlign='center';
+    ctx.fillText(label,x,gy-(L*28)-22);
+  }
+  // E (object)
+  drawRod(Ex,gy);
+  ctx.fillStyle='#5ee2a0';ctx.font='bold 14px system-ui';ctx.textAlign='center';
+  ctx.fillText('E',Ex,gy-(L*28)-22);
+  // S sonde - smaller rod
+  ctx.fillStyle='#ffcc55';ctx.fillRect(Sx-2,gy-4,4,30);
+  ctx.beginPath();ctx.moveTo(Sx-2,gy+26);ctx.lineTo(Sx+2,gy+26);ctx.lineTo(Sx,gy+34);ctx.fill();
+  ctx.fillStyle='#ffcc55';ctx.fillText('S',Sx,gy-12);
+  // H hilfserder
+  ctx.fillStyle='#ff6b6b';ctx.fillRect(Hx-2,gy-6,4,40);
+  ctx.beginPath();ctx.moveTo(Hx-2,gy+34);ctx.lineTo(Hx+2,gy+34);ctx.lineTo(Hx,gy+44);ctx.fill();
+  ctx.fillText('H',Hx,gy-14);
+  ctx.fillStyle='#ff6b6b';ctx.fillText('H',Hx,gy-14);
+  // instrument box above ground
+  const ix=W/2-50, iy=40, iw=100, ih=60;
+  ctx.fillStyle='#1d2858';ctx.strokeStyle='#5ee2a0';ctx.lineWidth=2;
+  ctx.fillRect(ix,iy,iw,ih);ctx.strokeRect(ix,iy,iw,ih);
+  ctx.fillStyle='#e7ecff';ctx.font='bold 11px system-ui';ctx.textAlign='center';
+  ctx.fillText('ERDUNGS-',ix+iw/2,iy+18);
+  ctx.fillText('MESSGERÄT',ix+iw/2,iy+32);
+  ctx.fillStyle='#5ee2a0';ctx.font='bold 14px system-ui';
+  ctx.fillText((U/Imeas).toFixed(2)+' Ω',ix+iw/2,iy+52);
+  // wires: current loop E↔H (red), voltage E↔S (yellow)
+  ctx.lineWidth=2;
+  ctx.strokeStyle='#ff6b6b';
+  ctx.beginPath();ctx.moveTo(Ex,gy-12);ctx.lineTo(Ex,iy+ih/2);ctx.lineTo(ix,iy+ih/2);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(Hx,gy-16);ctx.lineTo(Hx,iy+ih/2);ctx.lineTo(ix+iw,iy+ih/2);ctx.stroke();
+  ctx.strokeStyle='#ffcc55';ctx.setLineDash([4,4]);
+  ctx.beginPath();ctx.moveTo(Sx,gy-12);ctx.lineTo(Sx,iy+ih-8);ctx.lineTo(ix+iw/2,iy+ih-8);ctx.stroke();
+  ctx.setLineDash([]);
+  // animated current dots E→H along ground
+  for(let i=0;i<14;i++){
+    const tt=((i/14)+t*0.3)%1;
+    const xx=Ex+tt*(Hx-Ex);
+    ctx.fillStyle='rgba(255,107,107,'+(0.4+0.6*Math.sin(tt*Math.PI))+')';
+    ctx.beginPath();ctx.arc(xx,gy+8,3,0,Math.PI*2);ctx.fill();
+  }
+  // potential funnel curves around E and H
+  const a = rho/(2*Math.PI*Re);
+  ctx.strokeStyle='rgba(94,226,160,0.5)';ctx.lineWidth=2;
+  ctx.beginPath();
+  const baseY = gy+H*0.35;
+  for(let xPix=Ex-30;xPix<=Hx+30;xPix++){
+    const xm = (xPix-Ex)/pxPerM;
+    const dE = Math.max(a, Math.abs(xm));
+    const dH = Math.max(a, Math.abs(D-xm));
+    const v = (1/dE - 1/dH); // proportional to potential
+    const y = baseY - v*30;
+    if(xPix===Ex-30) ctx.moveTo(xPix,y); else ctx.lineTo(xPix,y);
+  }
+  ctx.stroke();
+  // mark sonde position on curve
+  const xmS = p*D;
+  const dE=Math.max(a,xmS), dH=Math.max(a,D-xmS);
+  const vS=(1/dE-1/dH);
+  ctx.fillStyle='#ffcc55';
+  ctx.beginPath();ctx.arc(Sx,baseY-vS*30,5,0,Math.PI*2);ctx.fill();
+  ctx.font='11px system-ui';ctx.fillText('Spannungs-',Sx,baseY-vS*30-18);
+  ctx.fillText('verlauf',Sx,baseY-vS*30-6);
+  // 62% marker
+  const x62 = Ex + 0.618*(Hx-Ex);
+  ctx.strokeStyle='#5ee2a0';ctx.setLineDash([2,4]);
+  ctx.beginPath();ctx.moveTo(x62,gy-30);ctx.lineTo(x62,gy+H*0.4);ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle='#5ee2a0';ctx.font='bold 11px system-ui';ctx.fillText('62 %',x62,gy-34);
+  // distance label
+  ctx.strokeStyle='#8e98c4';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(Ex,gy-60);ctx.lineTo(Hx,gy-60);ctx.stroke();
+  ctx.fillStyle='#8e98c4';ctx.font='11px system-ui';
+  ctx.fillText('D = '+D+' m',(Ex+Hx)/2,gy-64);
+}
+
+function drawSchema(){
+  const x=W-260, y=20, w=240, h=120;
+  ctx.fillStyle='rgba(10,17,42,.85)';ctx.strokeStyle='#2a345f';
+  ctx.fillRect(x,y,w,h);ctx.strokeRect(x,y,w,h);
+  ctx.fillStyle='#8e98c4';ctx.font='11px system-ui';ctx.textAlign='left';
+  ctx.fillText('Ersatzschaltbild',x+8,y+14);
+  // loop
+  ctx.strokeStyle='#e7ecff';ctx.lineWidth=1.5;
+  ctx.strokeRect(x+20,y+30,w-40,h-50);
+  // Re resistor (left)
+  ctx.fillStyle='#5ee2a0';ctx.fillRect(x+30,y+55,14,20);
+  ctx.fillStyle='#e7ecff';ctx.fillText('Rₑ',x+48,y+70);
+  // Rnet (right)
+  ctx.fillStyle='#ffcc55';ctx.fillRect(x+w-44,y+55,14,20);
+  ctx.fillText('R_netz',x+w-90,y+70);
+  // U source bottom
+  ctx.beginPath();ctx.arc(x+w/2,y+h-20,8,0,Math.PI*2);ctx.stroke();
+  ctx.fillText('U',x+w/2-3,y+h-17);
+}
+
+syncLabels();compute();resize();frame();
+</script>
+</body>
+</html>
