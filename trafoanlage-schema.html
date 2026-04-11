@@ -21,14 +21,14 @@
 </head>
 <body>
 <h1>Baustellentrafo 400V – 1000V – 400V</h1>
-<div class="sub">NEUGEBAUER Trafoanlage · N/PEN durchgeschleift · Kabelwege und PE-Anbindung</div>
+<div class="sub">NEUGEBAUER Trafoanlage · N/PEN durchgeschleift · Einphasenverbraucher am BSV</div>
 <div class="legend">
   <span><i style="background:#d45"></i> L1</span>
   <span><i style="background:#e83"></i> L2</span>
   <span><i style="background:#ea4"></i> L3</span>
   <span><i style="background:var(--blue)"></i> N (durchgeschleift)</span>
   <span><i style="background:var(--green)"></i> PE / Erdung</span>
-  <span><i style="background:var(--red)"></i> Fehlerstrom</span>
+  <span><i style="background:var(--red)"></i> Fehlerstrom auf PE</span>
 </div>
 
 <div class="card ok">
@@ -36,7 +36,7 @@
   <canvas id="cOk"></canvas>
 </div>
 <div class="card bad">
-  <h2>FALSCH — N-PE Brücke vorhanden · Laststrom auf PE!</h2>
+  <h2>KÖRPERSCHLUSS — Isolationsfehler am Verbraucher · Nasse Baustelle · Fehlerstrom über PE und Wasser!</h2>
   <canvas id="cBad"></canvas>
 </div>
 
@@ -98,19 +98,7 @@ function trafoSym(ctx,cx,cy,s){
   ctx.beginPath();ctx.arc(cx+s*0.28,cy,s*0.32,0,Math.PI*2);ctx.stroke();
 }
 
-function zigzag(ctx,x,y,h,color){
-  ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.beginPath();
-  const segs=6,sw=6;
-  for(let i=0;i<=segs;i++){
-    const yy=y+h/segs*i;
-    ctx.lineTo(x+(i%2?sw:-sw),yy);
-  }
-  ctx.stroke();
-}
-
-// animated dots along a polyline path
 function flowDots(ctx,pts,color,speed,count,phase){
-  // compute total length
   let segs=[];let total=0;
   for(let i=1;i<pts.length;i++){
     const dx=pts[i][0]-pts[i-1][0],dy=pts[i][1]-pts[i-1][1];
@@ -142,44 +130,36 @@ function toRgb(hex){
   return hex;
 }
 
-function drawMotor(ctx,cx,cy,r,spinning){
-  ctx.save();ctx.translate(cx,cy);
-  // housing
+function drawLoad1Ph(ctx,cx,cy,w,h){
   ctx.fillStyle='#2a3060';ctx.strokeStyle='#5b6db0';ctx.lineWidth=2;
-  ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();ctx.stroke();
-  // M label
-  ctx.fillStyle='#e7ecff';ctx.font='bold '+(r*0.6)+'px system-ui';ctx.textAlign='center';
-  ctx.fillText('M',0,r*0.22);
-  // 3~ label
-  ctx.font=(r*0.3)+'px system-ui';ctx.fillStyle='#8e98c4';
-  ctx.fillText('3~',0,r*0.55);
-  // spinning indicator
-  if(spinning){
-    ctx.strokeStyle='rgba(94,226,160,0.5)';ctx.lineWidth=1.5;
-    for(let i=0;i<3;i++){
-      const a=t*3+i*Math.PI*2/3;
-      ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.cos(a)*r*0.7,Math.sin(a)*r*0.7);ctx.stroke();
-    }
+  rr(ctx,cx-w/2,cy-h/2,w,h,6);ctx.fill();ctx.stroke();
+  ctx.fillStyle='#e7ecff';ctx.font='bold 14px system-ui';ctx.textAlign='center';
+  ctx.fillText('1~',cx,cy-4);
+  ctx.font='10px system-ui';ctx.fillStyle='#8e98c4';
+  ctx.fillText('Verbraucher',cx,cy+10);
+  // resistance symbol
+  ctx.strokeStyle='#8e98c4';ctx.lineWidth=1.5;
+  const ry=cy+18;
+  ctx.beginPath();
+  for(let i=0;i<=6;i++){
+    ctx.lineTo(cx-15+5*i, ry+(i%2?-4:4));
   }
-  // PE bolt on housing
-  ctx.fillStyle=C.PE;ctx.beginPath();ctx.arc(0,r+6,4,0,Math.PI*2);ctx.fill();
-  ctx.restore();
+  ctx.stroke();
+  // PE bolt on housing bottom
+  ctx.fillStyle=C.PE;ctx.beginPath();ctx.arc(cx,cy+h/2+6,4,0,Math.PI*2);ctx.fill();
+  return { l1Y: cy-h/4, nY: cy+h/4-4, peX: cx, peY: cy+h/2+6 };
 }
 
 function drawClampMeter(ctx,x,y,wireY,value,unit,color){
-  // jaw around wire
   const r=14;
   ctx.strokeStyle=color;ctx.lineWidth=2.5;
   ctx.beginPath();ctx.arc(x,wireY,r,Math.PI*0.1,Math.PI*0.9);ctx.stroke();
   ctx.beginPath();ctx.arc(x,wireY,r,Math.PI*1.1,Math.PI*1.9);ctx.stroke();
-  // body
   ctx.fillStyle='#1a2550';ctx.strokeStyle=color;ctx.lineWidth=1.5;
   rr(ctx,x-22,y,44,32,5);ctx.fill();ctx.stroke();
-  // display
   ctx.fillStyle='#0a1126';rr(ctx,x-18,y+4,36,16,3);ctx.fill();
   ctx.fillStyle=color;ctx.font='bold 11px monospace';ctx.textAlign='center';
   ctx.fillText(value+' '+unit,x,y+16);
-  // label
   ctx.font='8px system-ui';ctx.fillStyle='#8e98c4';
   ctx.fillText('CLAMP',x,y+28);
 }
@@ -188,21 +168,26 @@ function draw(id,faulty){
   const {ctx,W,H}=canvases[id];
   ctx.clearRect(0,0,W,H);
 
-  // layout — spread out for readability
   const pad=16;
   const evuX=pad,evuW=70;
   const t1X=evuX+evuW+50,t1W=90;
   const t2X=t1X+t1W+W*0.22,t2W=90;
   const bsvX=t2X+t2W+60,bsvW=70;
-  const motX=bsvX+bsvW+130, motR=32;
+  const loadX=bsvX+bsvW+130, loadW=80, loadH=70;
 
-  // conductor Y positions — more vertical spacing
   const yBase=70;
   const yL1=yBase,yL2=yBase+22,yL3=yBase+44,yN=yBase+78,yPE=yBase+114;
   const boxY=yBase-20,boxH=yPE-yBase+44;
 
   // ========== BOXES ==========
-  box(ctx,evuX,boxY,evuW,boxH,'EVU','Ortsnetz 400V','#3a4a80');
+  box(ctx,evuX,boxY-8,evuW,boxH+16,'EVU','Ortsnetz 400V','#3a4a80');
+  // EVU Betriebserder + PEN
+  gndSym(ctx,evuX+evuW/2,yPE+8,'#8e98c4');
+  lbl(ctx,evuX+evuW/2,yPE+42,'Betriebs-','#8e98c4','center','8px system-ui');
+  lbl(ctx,evuX+evuW/2,yPE+52,'erder','#8e98c4','center','8px system-ui');
+  wire(ctx,[[evuX+evuW/2-8,yN],[evuX+evuW/2-8,yPE]],C.yellow,1.5);
+  lbl(ctx,evuX+evuW/2+12,(yN+yPE)/2,'PEN','#ffcc55','left','bold 8px system-ui');
+
   box(ctx,t1X,boxY-8,t1W,boxH+30,'Station 1','400V → 1000V','#5b6db0');
   trafoSym(ctx,t1X+t1W/2,boxY+boxH+6,22);
   box(ctx,t2X,boxY-8,t2W,boxH+30,'Station 2','1000V → 400V','#5b6db0');
@@ -215,34 +200,44 @@ function draw(id,faulty){
   ctx.strokeStyle='#4a3a20';ctx.lineWidth=1;rr(ctx,czX,yBase-24,czW,boxH+38,6);ctx.stroke();
   lbl(ctx,(czX+czX+czW)/2,yBase-10,'1000V Kabel (4G, bis 3 km)','#a08040','center','bold 10px system-ui');
 
-  // ========== L1 L2 L3 ==========
+  // ========== L1 L2 L3 through system ==========
   const Ls=[[yL1,C.L1,'L1'],[yL2,C.L2,'L2'],[yL3,C.L3,'L3']];
   Ls.forEach(([y,c,n])=>{
     wire(ctx,[[evuX+evuW,y],[t1X,y]],c);
     wire(ctx,[[t1X+t1W,y],[t2X,y]],c);
     wire(ctx,[[t2X+t2W,y],[bsvX,y]],c);
-    wire(ctx,[[bsvX+bsvW,y],[motX-motR-14,y]],c);
     lbl(ctx,evuX+evuW+10,y-4,n,c,'left','bold 9px system-ui');
-    // galvanic break at trafos
     [{x:t1X+t1W},{x:t2X}].forEach(o=>{
       ctx.strokeStyle=C.yellow;ctx.lineWidth=1.5;ctx.beginPath();
       ctx.moveTo(o.x-3,y-5);ctx.lineTo(o.x+2,y-2);ctx.lineTo(o.x-2,y+2);ctx.lineTo(o.x+3,y+5);ctx.stroke();
     });
   });
-  // connect to motor
-  wire(ctx,[[motX-motR-14,yL1],[motX-motR-4,yL1]],C.L1,1.5);
-  wire(ctx,[[motX-motR-14,yL2],[motX-motR-4,(yL1+yL3)/2]],C.L2,1.5);
-  wire(ctx,[[motX-motR-14,yL3],[motX-motR-4,yL3]],C.L3,1.5);
+
+  // L2, L3 end at BSV (not connected to 1-phase load)
+  wire(ctx,[[bsvX+bsvW,yL2],[bsvX+bsvW+20,yL2]],C.L2,1.5,[3,4]);
+  wire(ctx,[[bsvX+bsvW,yL3],[bsvX+bsvW+20,yL3]],C.L3,1.5,[3,4]);
+
+  // 1-phase load
+  const loadCy=(yL1+yN)/2+10;
+  const load=drawLoad1Ph(ctx,loadX,loadCy,loadW,loadH);
+
+  // L1: BSV → Load
+  wire(ctx,[[bsvX+bsvW,yL1],[loadX-loadW/2-10,yL1]],C.L1);
+  wire(ctx,[[loadX-loadW/2-10,yL1],[loadX-loadW/2-10,load.l1Y],[loadX-loadW/2,load.l1Y]],C.L1);
+  lbl(ctx,loadX-loadW/2-16,load.l1Y,'L1',C.L1,'right','bold 9px system-ui');
 
   // ========== N — durchgeschleift ==========
   wire(ctx,[[evuX+evuW,yN],[t1X,yN]],C.N);
-  wire(ctx,[[t1X,yN],[t1X+t1W,yN]],C.N); // through
+  wire(ctx,[[t1X,yN],[t1X+t1W,yN]],C.N);
   wire(ctx,[[t1X+t1W,yN],[t2X,yN]],C.N);
-  wire(ctx,[[t2X,yN],[t2X+t2W,yN]],C.N); // through
+  wire(ctx,[[t2X,yN],[t2X+t2W,yN]],C.N);
   wire(ctx,[[t2X+t2W,yN],[bsvX,yN]],C.N);
-  wire(ctx,[[bsvX+bsvW,yN],[motX-motR-14,yN]],C.N);
+  // N: BSV → Load
+  wire(ctx,[[bsvX+bsvW,yN],[loadX-loadW/2-20,yN]],C.N);
+  wire(ctx,[[loadX-loadW/2-20,yN],[loadX-loadW/2-20,load.nY],[loadX-loadW/2,load.nY]],C.N);
+  lbl(ctx,loadX-loadW/2-26,load.nY,'N',C.N,'right','bold 9px system-ui');
+
   lbl(ctx,evuX+evuW+10,yN-4,'N',C.N,'left','bold 9px system-ui');
-  // arrows showing "through"
   [t1X+t1W,t2X+t2W].forEach(x=>{
     ctx.fillStyle=C.N;ctx.beginPath();ctx.moveTo(x-7,yN-3);ctx.lineTo(x,yN);ctx.lineTo(x-7,yN+3);ctx.fill();
   });
@@ -253,9 +248,6 @@ function draw(id,faulty){
   // ========== PE ==========
   wire(ctx,[[evuX+evuW,yPE],[t1X,yPE]],C.PE);
   lbl(ctx,evuX+evuW+10,yPE-4,'PE',C.PE,'left','bold 9px system-ui');
-  gndSym(ctx,evuX+evuW/2,yPE+8,C.PE);
-
-  // PE at Station 1 local
   wire(ctx,[[t1X,yPE],[t1X+18,yPE]],C.PE);
   gndSym(ctx,t1X+18,yPE+8,C.PE);
 
@@ -264,112 +256,152 @@ function draw(id,faulty){
   ctx.beginPath();ctx.moveTo(czX,yPE);ctx.lineTo(czX+czW,yPE);ctx.stroke();ctx.setLineDash([]);
   lbl(ctx,(czX+czX+czW)/2,yPE-5,'kein PE im 1000V-Kabel','#555','center','italic 9px system-ui');
 
-  // PE from BSV to motor housing
-  const peMotY=yPE;
-  const motorPeX=motX, motorPeY=(yL1+yL3)/2+motR+6;
+  // PE from Station 2 to BSV
+  wire(ctx,[[t2X+t2W,yPE],[bsvX,yPE]],C.PE);
+
+  // BSV local ground
+  gndSym(ctx,bsvX+bsvW/2,yPE+8,C.PE);
+  lbl(ctx,bsvX+bsvW/2,yPE+36,'Lokale Erdung',C.PE,'center','9px system-ui');
+
+  const bx=(t2X+t2W+bsvX)/2;
 
   if(!faulty){
     // ===== CORRECT =====
-    wire(ctx,[[t2X+t2W,yPE],[bsvX,yPE]],C.PE);
-    wire(ctx,[[bsvX+bsvW,yPE],[motX,yPE]],C.PE);
-    wire(ctx,[[motX,yPE],[motX,motorPeY]],C.PE);
-    gndSym(ctx,bsvX+bsvW/2,yPE+8,C.PE);
-    lbl(ctx,bsvX+bsvW/2,yPE+36,'Lokale Erdung',C.PE,'center','9px system-ui');
+    wire(ctx,[[bsvX+bsvW,yPE],[loadX,yPE]],C.PE);
+    wire(ctx,[[loadX,yPE],[loadX,load.peY]],C.PE);
+    lbl(ctx,loadX,load.peY+14,'PE am',C.PE,'center','8px system-ui');
+    lbl(ctx,loadX,load.peY+24,'Gehäuse',C.PE,'center','8px system-ui');
 
     // no N-PE bridge
-    const bx=(t2X+t2W+bsvX)/2;
     ctx.strokeStyle='#ff6b6b';ctx.lineWidth=2.5;
     ctx.beginPath();ctx.moveTo(bx-7,(yN+yPE)/2-7);ctx.lineTo(bx+7,(yN+yPE)/2+7);ctx.stroke();
     ctx.beginPath();ctx.moveTo(bx+7,(yN+yPE)/2-7);ctx.lineTo(bx-7,(yN+yPE)/2+7);ctx.stroke();
     lbl(ctx,bx+14,(yN+yPE)/2+3,'keine N-PE Brücke',C.green,'left','bold 9px system-ui');
 
-    // animated L current flow (EVU → Motor)
-    const pathL1=[[evuX+evuW,yL1],[t1X,yL1],[t1X+t1W,yL1],[t2X,yL1],[t2X+t2W,yL1],[bsvX,yL1],[bsvX+bsvW,yL1],[motX-motR-4,yL1]];
-    const pathL2=[[evuX+evuW,yL2],[t1X,yL2],[t1X+t1W,yL2],[t2X,yL2],[t2X+t2W,yL2],[bsvX,yL2],[bsvX+bsvW,yL2],[motX-motR-4,(yL1+yL3)/2]];
-    const pathL3=[[evuX+evuW,yL3],[t1X,yL3],[t1X+t1W,yL3],[t2X,yL3],[t2X+t2W,yL3],[bsvX,yL3],[bsvX+bsvW,yL3],[motX-motR-4,yL3]];
+    // L1 flow: EVU → Load
+    const pathL1=[[evuX+evuW,yL1],[t1X,yL1],[t1X+t1W,yL1],[t2X,yL1],[t2X+t2W,yL1],[bsvX,yL1],[bsvX+bsvW,yL1],[loadX-loadW/2-10,yL1],[loadX-loadW/2-10,load.l1Y]];
     flowDots(ctx,pathL1,toRgb(C.L1),0.15,12,t);
-    flowDots(ctx,pathL2,toRgb(C.L2),0.15,12,t+0.33);
-    flowDots(ctx,pathL3,toRgb(C.L3),0.15,12,t+0.66);
 
-    // N return (motor → EVU) — small unbalanced current
-    const pathN=[[motX-motR-4,yN],[bsvX+bsvW,yN],[bsvX,yN],[t2X+t2W,yN],[t2X,yN],[t1X+t1W,yN],[t1X,yN],[evuX+evuW,yN]];
-    flowDots(ctx,pathN,toRgb(C.N),0.12,6,t);
+    // N return: Load → EVU
+    const pathN=[[loadX-loadW/2-20,load.nY],[loadX-loadW/2-20,yN],[bsvX+bsvW,yN],[bsvX,yN],[t2X+t2W,yN],[t2X,yN],[t1X+t1W,yN],[t1X,yN],[evuX+evuW,yN]];
+    flowDots(ctx,pathN,toRgb(C.N),0.15,12,t);
 
-    // clamp meter on PE — shows 0A
-    drawClampMeter(ctx,bsvX+bsvW+30,yPE-48,yPE,'0.0','A',C.green);
+    drawClampMeter(ctx,bsvX+bsvW+40,yPE-48,yPE,'0.0','A',C.green);
+    drawClampMeter(ctx,bsvX+bsvW+40,yL1-52,yL1,'16.0','A','#e7ecff');
 
-    // clamp meter on L1 — shows motor current
-    drawClampMeter(ctx,bsvX+bsvW+30,yL1-52,yL1,'32.5','A','#e7ecff');
-
-    // motor
-    drawMotor(ctx,motX,(yL1+yL3)/2,motR,true);
-
-    // info box
     drawInfo(ctx,W,H,false);
 
   }else{
-    // ===== FAULTY =====
-    wire(ctx,[[t2X+t2W,yPE],[bsvX,yPE]],C.PE);
-    wire(ctx,[[bsvX+bsvW,yPE],[motX,yPE]],C.fault,3);
-    wire(ctx,[[motX,yPE],[motX,motorPeY]],C.fault,2.5);
-    gndSym(ctx,bsvX+bsvW/2,yPE+8,C.PE);
-    lbl(ctx,bsvX+bsvW/2,yPE+36,'Lokale Erdung',C.PE,'center','9px system-ui');
+    // ===== FAULTY: Körperschluss am Verbraucher, nasse Baustelle =====
 
-    // N-PE bridge (the problem!)
-    const bx=(t2X+t2W+bsvX)/2;
-    ctx.fillStyle='rgba(255,107,107,0.12)';rr(ctx,bx-10,yN-5,20,yPE-yN+10,4);ctx.fill();
-    wire(ctx,[[bx,yN],[bx,yPE]],C.yellow,3);
-    ctx.strokeStyle=C.fault;ctx.lineWidth=2;ctx.setLineDash([4,3]);
-    rr(ctx,bx-12,yN-7,24,yPE-yN+14,5);ctx.stroke();ctx.setLineDash([]);
-    lbl(ctx,bx-16,(yN+yPE)/2,  'N-PE',C.fault,'right','bold 10px system-ui');
-    lbl(ctx,bx-16,(yN+yPE)/2+12,'Brücke!',C.fault,'right','bold 10px system-ui');
-
-    // animated L current flow
-    const pathL1=[[evuX+evuW,yL1],[t1X,yL1],[t1X+t1W,yL1],[t2X,yL1],[t2X+t2W,yL1],[bsvX,yL1],[bsvX+bsvW,yL1],[motX-motR-4,yL1]];
-    const pathL2=[[evuX+evuW,yL2],[t1X,yL2],[t1X+t1W,yL2],[t2X,yL2],[t2X+t2W,yL2],[bsvX,yL2],[bsvX+bsvW,yL2],[motX-motR-4,(yL1+yL3)/2]];
-    const pathL3=[[evuX+evuW,yL3],[t1X,yL3],[t1X+t1W,yL3],[t2X,yL3],[t2X+t2W,yL3],[bsvX,yL3],[bsvX+bsvW,yL3],[motX-motR-4,yL3]];
-    flowDots(ctx,pathL1,toRgb(C.L1),0.15,12,t);
-    flowDots(ctx,pathL2,toRgb(C.L2),0.15,12,t+0.33);
-    flowDots(ctx,pathL3,toRgb(C.L3),0.15,12,t+0.66);
-
-    // N return (most current)
-    const pathN=[[motX-motR-4,yN],[bsvX+bsvW,yN],[bsvX,yN],[t2X+t2W,yN],[t2X,yN],[t1X+t1W,yN],[t1X,yN],[evuX+evuW,yN]];
-    flowDots(ctx,pathN,toRgb(C.N),0.12,10,t);
-
-    // PE return — FAULT current! (motor housing → PE → N-PE bridge → back)
-    const pathPE=[[motX,motorPeY],[motX,yPE],[bsvX+bsvW,yPE],[bx,yPE],[bx,yN]];
-    flowDots(ctx,pathPE,toRgb(C.fault),0.18,8,t);
-
-    // also show fault current continuing on PE past the bridge all the way back
-    const pathPE2=[[bsvX+bsvW,yPE],[motX,yPE]];
-    // animated arrows on PE
-    for(let i=0;i<8;i++){
-      const frac=((i/8+t*0.2)%1);
-      const ax=motX-(motX-bsvX-bsvW)*frac;
-      ctx.fillStyle='rgba(255,107,107,'+(0.4+0.6*Math.sin(frac*Math.PI))+')';
-      ctx.beginPath();ctx.moveTo(ax+4,yPE-3);ctx.lineTo(ax-3,yPE);ctx.lineTo(ax+4,yPE+3);ctx.fill();
+    // Water puddle on ground (drawn first, behind everything)
+    const waterY=yPE+30, waterH=35;
+    const waterX1=bsvX-20, waterX2=loadX+loadW/2+40;
+    const waterGrad=ctx.createLinearGradient(0,waterY,0,waterY+waterH);
+    waterGrad.addColorStop(0,'rgba(40,80,140,0.25)');
+    waterGrad.addColorStop(1,'rgba(20,50,100,0.08)');
+    ctx.fillStyle=waterGrad;
+    rr(ctx,waterX1,waterY,waterX2-waterX1,waterH,6);ctx.fill();
+    ctx.strokeStyle='rgba(80,140,220,0.3)';ctx.lineWidth=1;
+    rr(ctx,waterX1,waterY,waterX2-waterX1,waterH,6);ctx.stroke();
+    // water ripples
+    ctx.strokeStyle='rgba(80,160,255,0.2)';ctx.lineWidth=1;
+    for(let i=0;i<5;i++){
+      const rx=waterX1+30+i*(waterX2-waterX1-60)/4;
+      const ry2=waterY+10+Math.sin(t*3+i)*4;
+      ctx.beginPath();ctx.arc(rx,ry2,8+Math.sin(t*2+i*2)*3,0.2,Math.PI-0.2);ctx.stroke();
     }
+    lbl(ctx,(waterX1+waterX2)/2,waterY+waterH-4,'Stehendes Wasser / nasse Baustelle (R_Erde ≈ 3 Ω)','rgba(80,160,255,0.7)','center','bold 9px system-ui');
 
-    // clamp meter on PE — shows 8A!
-    const noise=(Math.sin(t*7)*0.3).toFixed(1);
-    const peAmps=(8+parseFloat(noise)).toFixed(1);
-    drawClampMeter(ctx,bsvX+bsvW+30,yPE-48,yPE,peAmps,'A',C.fault);
+    // PE from BSV to load — carries fault current!
+    wire(ctx,[[bsvX+bsvW,yPE],[loadX,yPE]],C.fault,3);
+    wire(ctx,[[loadX,yPE],[loadX,load.peY]],C.fault,2.5);
 
-    // clamp meter on L1
-    drawClampMeter(ctx,bsvX+bsvW+30,yL1-52,yL1,'32.5','A','#e7ecff');
+    // Körperschluss inside load: L1 touches housing
+    // lightning bolt symbol inside load
+    const boltX=loadX+8, boltY=loadCy-8;
+    ctx.strokeStyle=C.yellow;ctx.lineWidth=2.5;
+    ctx.beginPath();
+    ctx.moveTo(boltX-4,boltY-10);ctx.lineTo(boltX+2,boltY-2);
+    ctx.lineTo(boltX-2,boltY);ctx.lineTo(boltX+4,boltY+10);
+    ctx.stroke();
+    // flash glow
+    const flash=0.4+0.6*Math.sin(t*8);
+    ctx.fillStyle='rgba(255,204,85,'+flash*0.3+')';
+    ctx.beginPath();ctx.arc(boltX,boltY,16,0,Math.PI*2);ctx.fill();
 
-    // danger flash on motor housing
-    const flash=0.5+0.5*Math.sin(t*6);
+    // label Körperschluss
+    lbl(ctx,loadX+loadW/2+8,loadCy-20,'Körper-',C.fault,'left','bold 10px system-ui');
+    lbl(ctx,loadX+loadW/2+8,loadCy-8,'schluss!',C.fault,'left','bold 10px system-ui');
+    lbl(ctx,loadX+loadW/2+8,loadCy+8,'L1 → Gehäuse',C.yellow,'left','9px system-ui');
+
+    // danger flash on load housing
     ctx.strokeStyle='rgba(255,107,107,'+flash+')';ctx.lineWidth=3;
-    ctx.beginPath();ctx.arc(motX,(yL1+yL3)/2,motR+6,0,Math.PI*2);ctx.stroke();
+    rr(ctx,loadX-loadW/2-3,loadCy-loadH/2-3,loadW+6,loadH+6,8);ctx.stroke();
 
-    // motor
-    drawMotor(ctx,motX,(yL1+yL3)/2,motR,true);
+    // L1 flow: EVU → Load
+    const pathL1=[[evuX+evuW,yL1],[t1X,yL1],[t1X+t1W,yL1],[t2X,yL1],[t2X+t2W,yL1],[bsvX,yL1],[bsvX+bsvW,yL1],[loadX-loadW/2-10,yL1],[loadX-loadW/2-10,load.l1Y]];
+    flowDots(ctx,pathL1,toRgb(C.L1),0.15,12,t);
 
-    // danger label
-    lbl(ctx,motX,(yL1+yL3)/2+motR+24,'U_B an Gehäuse!',C.fault,'center','bold 10px system-ui');
+    // N return: normal load current
+    const pathN=[[loadX-loadW/2-20,load.nY],[loadX-loadW/2-20,yN],[bsvX+bsvW,yN],[bsvX,yN],[t2X+t2W,yN],[t2X,yN],[t1X+t1W,yN],[t1X,yN],[evuX+evuW,yN]];
+    flowDots(ctx,pathN,toRgb(C.N),0.12,8,t);
 
-    // info box
+    // FAULT current path: L1 → Gehäuse → PE → BSV Erde → Wasser/Erdreich → EVU Betriebserder
+    // PE fault current: housing → PE → BSV ground
+    const pathFault=[[loadX,load.peY],[loadX,yPE],[bsvX+bsvW/2,yPE]];
+    flowDots(ctx,pathFault,toRgb(C.fault),0.2,8,t);
+
+    // Earth/water return path
+    const earthY=waterY+15;
+    wire(ctx,[[bsvX+bsvW/2,yPE+20],[bsvX+bsvW/2,earthY]],C.fault,2,[4,3]);
+    wire(ctx,[[bsvX+bsvW/2,earthY],[evuX+evuW/2,earthY]],C.fault,2,[4,3]);
+    wire(ctx,[[evuX+evuW/2,earthY],[evuX+evuW/2,yPE+20]],C.fault,2,[4,3]);
+    flowDots(ctx,[[bsvX+bsvW/2,earthY],[evuX+evuW/2,earthY]],toRgb(C.fault),0.12,8,t);
+
+    // Person touching housing while standing in water
+    const personX=loadX+loadW/2+60, personY=loadCy-30;
+    // body
+    ctx.strokeStyle='rgba(255,180,120,0.9)';ctx.lineWidth=2;
+    // head
+    ctx.beginPath();ctx.arc(personX,personY-10,7,0,Math.PI*2);ctx.stroke();
+    // torso
+    ctx.beginPath();ctx.moveTo(personX,personY-3);ctx.lineTo(personX,personY+25);ctx.stroke();
+    // arm reaching to housing
+    ctx.beginPath();ctx.moveTo(personX,personY+5);ctx.lineTo(loadX+loadW/2+4,loadCy);ctx.stroke();
+    // other arm
+    ctx.beginPath();ctx.moveTo(personX,personY+5);ctx.lineTo(personX+12,personY+18);ctx.stroke();
+    // legs standing in water
+    ctx.beginPath();ctx.moveTo(personX,personY+25);ctx.lineTo(personX-8,waterY);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(personX,personY+25);ctx.lineTo(personX+8,waterY);ctx.stroke();
+    // feet in water
+    ctx.fillStyle='rgba(255,107,107,0.4)';
+    ctx.beginPath();ctx.arc(personX-8,waterY+4,5,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.arc(personX+8,waterY+4,5,0,Math.PI*2);ctx.fill();
+
+    // current through person: housing → hand → body → feet → water → earth
+    const personFlash=0.5+0.5*Math.sin(t*10);
+    ctx.strokeStyle='rgba(255,107,107,'+personFlash+')';ctx.lineWidth=1.5;ctx.setLineDash([3,3]);
+    ctx.beginPath();
+    ctx.moveTo(loadX+loadW/2+4,loadCy);
+    ctx.lineTo(personX,personY+5);ctx.lineTo(personX,personY+25);
+    ctx.lineTo(personX,waterY+4);
+    ctx.stroke();ctx.setLineDash([]);
+
+    // danger labels for person
+    lbl(ctx,personX,personY-22,'GEFAHR!',C.fault,'center','bold 11px system-ui');
+    lbl(ctx,personX+20,personY+35,'I_Körper',C.fault,'left','bold 9px system-ui');
+    // body current calculation
+    const bodyR=200; // wet skin
+    const touchV=230; // worst case, full phase voltage via fault
+    const bodyI=(touchV/bodyR*1000).toFixed(0);
+
+    // Clamp meter on PE
+    const noise=(Math.sin(t*7)*0.3).toFixed(1);
+    const peAmps=(4+parseFloat(noise)).toFixed(1);
+    drawClampMeter(ctx,bsvX+bsvW+40,yPE-48,yPE,peAmps,'A',C.fault);
+    drawClampMeter(ctx,bsvX+bsvW+40,yL1-52,yL1,'16.0','A','#e7ecff');
+
     drawInfo(ctx,W,H,true);
   }
 }
@@ -382,46 +414,46 @@ function drawInfo(ctx,W,H,faulty){
 
   ctx.textAlign='left';ctx.font='bold 12px system-ui';
   ctx.fillStyle=faulty?C.fault:C.green;
-  ctx.fillText(faulty?'FEHLERBILD — Laststrom teilt sich auf N und PE':'KORREKT — Gesamter Laststrom fließt nur über L und N',26,y+18);
+  ctx.fillText(faulty?'KÖRPERSCHLUSS — Isolationsfehler + nasse Baustelle · Fehlerstrom über PE, Erde und Wasser':'KORREKT — Laststrom fließt nur über L1 hin und N zurück · PE stromfrei',26,y+18);
 
   const col1=26,col2=W/2+10;
   ctx.font='11px system-ui';
 
   if(!faulty){
     const lines=[
+      ['Einphasenverbraucher an L1 + N (z.B. Heizlüfter, Bohrmaschine)','#c8d0f0'],
       ['L1/L2/L3 galvanisch getrennt (Trenntransformator).','#c8d0f0'],
       ['N durchgeschleift als 4. Ader im 1000V-Kabel.','#c8d0f0'],
       ['PE nur über lokale Erdung am BSV — keine N-PE Brücke.','#c8d0f0'],
       ['',''],
-      ['Motor: I_L ≈ 32.5 A (symmetrisch)  ·  I_N ≈ 0 A','#a0a8d0'],
-      ['PE: I_PE = 0 A  →  kein Betriebsstrom','#5ee2a0'],
+      ['I_L1 = 16 A  ·  I_N = 16 A  ·  I_PE = 0 A','#5ee2a0'],
     ];
     const lines2=[
+      ['PE ist nur am Gehäuse angeschlossen (Sackgasse).','#c8d0f0'],
+      ['Ohne Isolationsfehler: kein geschlossener Stromkreis','#c8d0f0'],
+      ['über PE → kein Strom möglich.','#c8d0f0'],
+      ['',''],
       ['FI/RCD funktioniert korrekt bei Isolationsfehler.','#5ee2a0'],
       ['Berührungsspannung an Gehäusen = 0 V.','#5ee2a0'],
-      ['',''],
-      ['Bei unsymmetrischer Last (z.B. 1-Phasen-Gerät','#c8d0f0'],
-      ['zusätzlich) fließt I_N über N zurück — PE bleibt','#c8d0f0'],
-      ['stromfrei solange keine N-PE Brücke existiert.','#c8d0f0'],
     ];
     lines.forEach(([l,c],i)=>{ctx.fillStyle=c;ctx.fillText(l,col1,y+36+i*16);});
     lines2.forEach(([l,c],i)=>{ctx.fillStyle=c;ctx.fillText(l,col2,y+36+i*16);});
   }else{
     const lines=[
-      ['N-PE Brücke macht PE zum parallelen Rückleiter.','#c8d0f0'],
-      ['Strom teilt sich nach Widerstandsverhältnis:','#c8d0f0'],
-      ['I_PE ≈ I_N · R_N / (R_N + R_PE)  ≈  8 A','#ffcc55'],
+      ['Körperschluss: L1 berührt Gehäuse (Isolationsfehler)','#c8d0f0'],
+      ['Fehlerstrom: L1 → Gehäuse → PE → BSV-Erde →','#ffcc55'],
+      ['→ Wasser/Erdreich → EVU Betriebserder → Sternpunkt','#ffcc55'],
       ['',''],
-      ['Motor: I_L ≈ 32.5 A  ·  I_N ≈ 32 A  ·  I_PE ≈ 8 A','#ff6b6b'],
-      ['Achtung: auch bei symm. 3~Last fließt Strom auf PE!','#ff6b6b'],
+      ['Nasse Baustelle: R_Erde ≈ 3 Ω (Wasser senkt Widerstand!)','#5b9cf5'],
+      ['I_Fehler = U / (R_PE + R_Erde) — PE führt Fehlerstrom','#ff6b6b'],
     ];
     const lines2=[
-      ['Berührungsspannung: U_B = I_PE × R_Erde','#ff6b6b'],
-      ['Bei R_Erde = 10 Ω  →  U_B = 80 V  (tödlich!)','#ff6b6b'],
+      ['Person berührt Gehäuse + steht im Wasser:','#ff6b6b'],
+      ['R_Körper (nass) ≈ 200 Ω · Wasser = guter Erdkontakt','#ff6b6b'],
+      ['I_Körper = 230V / 200 Ω ≈ 1.15 A  →  TÖDLICH!','#ff6b6b'],
       ['',''],
-      ['FI/RCD: Differenzstrom verfälscht — erkennt','#c8d0f0'],
-      ['echten Erdschluss ggf. nicht → keine Abschaltung!','#c8d0f0'],
-      ['Lösung: N-PE Brücke entfernen!','#ffcc55'],
+      ['Schutzmaßnahme: RCD/FI 30mA erkennt Differenz-','#5ee2a0'],
+      ['strom und schaltet in <30ms ab (wenn vorhanden!)','#5ee2a0'],
     ];
     lines.forEach(([l,c],i)=>{ctx.fillStyle=c;ctx.fillText(l,col1,y+36+i*16);});
     lines2.forEach(([l,c],i)=>{ctx.fillStyle=c;ctx.fillText(l,col2,y+36+i*16);});
